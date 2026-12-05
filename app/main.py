@@ -1,10 +1,21 @@
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
 
+from app import db
+
+
+# 서버가 켜질 때 한 번 실행할 일: yield 앞 = 시작할 때, yield 뒤 = 꺼질 때.
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()  # documents 표가 없으면 만든다
+    yield
+
+
 # 서버의 "규칙표". uvicorn이 이 app 객체를 찾아서 실행한다.
-app = FastAPI(title="Course QA")
+app = FastAPI(title="Course QA", lifespan=lifespan)
 
 # 업로드한 PDF를 저장할 폴더. data/는 .gitignore로 Git에서 제외된다(강의자료 저작권).
 # 상대 경로이므로 프로젝트 루트에서 서버를 실행해야 한다.
@@ -18,8 +29,8 @@ def health():
     return {"status": "ok"}
 
 
-# POST /ingest: PDF 한 개를 받아 data/uploads/에 저장한다.
-# (DB 기록은 1-3, PDF 내용 읽기는 2일차)
+# POST /ingest: PDF 한 개를 받아 data/uploads/에 저장하고 DB에 기록한다.
+# (PDF 내용 읽기는 2일차)
 @app.post("/ingest")
 def ingest(file: UploadFile):
     # 1) 확장자 검사: 이름이 .pdf로 끝나지 않으면 거절
@@ -33,9 +44,24 @@ def ingest(file: UploadFile):
         raise HTTPException(status_code=400, detail="PDF 형식이 아닌 파일입니다.")
 
     # 3) 원래 이름 대신 임의의 고유 이름(UUID)으로 저장: 같은 이름 덮어쓰기와
-    #    "../" 같은 이름으로 다른 폴더에 쓰는 공격을 막는다. 원래 이름은 1-3에서 DB에 기록.
+    #    "../" 같은 이름으로 다른 폴더에 쓰는 공격을 막는다.
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     saved_as = f"{uuid.uuid4().hex}.pdf"
-    (UPLOAD_DIR / saved_as).write_bytes(content)
+    saved_path = UPLOAD_DIR / saved_as
+    saved_path.write_bytes(content)
 
-    return {"filename": file.filename, "saved_as": saved_as, "size": len(content)}
+    # 4) DB에 "원래 이름 ↔ 저장 이름" 기록. 기록에 실패하면 방금 저장한 파일도 지워서
+    #    DB에 없는 파일(주인 없는 파일)이 남지 않게 한다.
+    try:
+        doc_id = db.add_document(file.filename, saved_as, len(content))
+    except Exception:
+        saved_path.unlink(missing_ok=True)
+        raise
+
+    return {"id": doc_id, "filename": file.filename, "saved_as": saved_as, "size": len(content)}
+
+
+# GET /documents: 기록된 문서 목록 (DB에 잘 들어갔는지 확인하는 용도)
+@app.get("/documents")
+def documents():
+    return db.list_documents()
