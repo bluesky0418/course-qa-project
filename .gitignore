@@ -1,0 +1,20 @@
+# 비밀값: API 키 등. 값 없는 예시 파일(.env.example)만 커밋한다.
+.env
+
+# 가상환경: 용량이 크고 내 컴퓨터 경로에 묶여 있음. requirements.txt로 재현한다.
+.venv/
+
+# 실행 중 생기는 데이터: 업로드한 강의 PDF(저작권), SQLite DB 파일
+data/
+
+# Python이 자동 생성하는 캐시
+__pycache__/
+*.pyc
+
+# 에디터/OS 잡파일
+.vscode/
+.DS_Store
+
+# 개인 학습 노트: 공개하지 않음 (로컬에만 보관)
+LEARNING.md
+WHY_CHAIN.md
