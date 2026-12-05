@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
 
@@ -10,7 +11,7 @@ from app import db
 # 서버가 켜질 때 한 번 실행할 일: yield 앞 = 시작할 때, yield 뒤 = 꺼질 때.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    db.init_db()  # documents 표가 없으면 만든다
+    db.init_db()  # documents, queries 표가 없으면 만든다
     yield
 
 
@@ -65,3 +66,25 @@ def ingest(file: UploadFile):
 @app.get("/documents")
 def documents():
     return db.list_documents()
+
+
+# POST /ask의 요청 본문 형식. FastAPI가 JSON을 이 모양으로 검사하고,
+# 맞지 않으면(질문 없음, 빈 문자열, 너무 김) 함수 실행 전에 422로 거절한다.
+class AskRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)  # 앞뒤 공백 제거 → "   "는 빈 질문으로 처리
+    question: str = Field(min_length=1, max_length=1000)
+
+
+# POST /ask: 질문을 받아 기록하고 답변을 돌려준다.
+# 지금은 임시 답변. 2일차(검색), 3일차(LLM 생성)에 이 자리만 바꾼다.
+@app.post("/ask")
+def ask(req: AskRequest):
+    answer = "(임시) 아직 답변 기능이 없습니다."
+    query_id = db.add_query(req.question, answer)
+    return {"id": query_id, "question": req.question, "answer": answer}
+
+
+# GET /queries: 질문 기록 목록 (DB에 잘 들어갔는지 확인하는 용도)
+@app.get("/queries")
+def queries():
+    return db.list_queries()

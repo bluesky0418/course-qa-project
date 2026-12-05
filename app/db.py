@@ -38,6 +38,17 @@ def init_db():
             )
             """
         )
+        # 질문 기록. 3일차에 토큰 수·응답 시간 열을 추가해 5일차 비교표에 쓴다.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS queries (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                question   TEXT    NOT NULL,
+                answer     TEXT    NOT NULL,
+                created_at TEXT    NOT NULL DEFAULT (datetime('now'))  -- UTC 시각
+            )
+            """
+        )
 
 
 def add_document(filename: str, saved_as: str, size: int) -> int:
@@ -56,5 +67,24 @@ def list_documents() -> list[dict]:
     with connect() as conn:
         rows = conn.execute(
             "SELECT id, filename, saved_as, size, uploaded_at FROM documents ORDER BY id DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_query(question: str, answer: str) -> int:
+    """질문과 답변 한 쌍을 기록하고 id를 돌려준다."""
+    with connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO queries (question, answer) VALUES (?, ?)",
+            (question, answer),
+        )
+        return cur.lastrowid
+
+
+def list_queries() -> list[dict]:
+    """질문 기록을 최신순으로 돌려준다."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT id, question, answer, created_at FROM queries ORDER BY id DESC"
         ).fetchall()
     return [dict(row) for row in rows]
