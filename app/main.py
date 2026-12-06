@@ -6,7 +6,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
-from app import db
+from app import db, embedding
 from app.pdf_text import PdfTextError, extract_pages
 
 
@@ -63,19 +63,25 @@ def ingest(file: UploadFile):
     except PdfTextError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-    # 5) 원래 이름 대신 임의의 고유 이름(UUID)으로 저장: 같은 이름 덮어쓰기와
+    # 5) 페이지마다 벡터(임베딩)를 만든다. 지금은 페이지 1장 = 청크 1개.
+    #    (슬라이드 한 장이 약 100~200토큰이라 더 자를 필요가 없고, 근거 페이지와 바로 맞물린다)
+    #    CPU로 페이지당 약 0.4초. 첫 업로드 때는 모델 로딩 시간이 더해진다.
+    vectors = embedding.embed_passages(pages)
+    blobs = [embedding.to_blob(v) for v in vectors]
+
+    # 6) 원래 이름 대신 임의의 고유 이름(UUID)으로 저장: 같은 이름 덮어쓰기와
     #    "../" 같은 이름으로 다른 폴더에 쓰는 공격을 막는다.
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     saved_as = f"{uuid.uuid4().hex}.pdf"
     saved_path = UPLOAD_DIR / saved_as
     saved_path.write_bytes(content)
 
-    # 6) DB에 문서("원래 이름 ↔ 저장 이름")와 페이지들을 함께 기록. 기록에 실패하면 방금 저장한 파일도 지워서
+    # 7) DB에 문서("원래 이름 ↔ 저장 이름")와 페이지들(글자+벡터)을 함께 기록. 기록에 실패하면 방금 저장한 파일도 지워서
     #    DB에 없는 파일(주인 없는 파일)이 남지 않게 한다.
     try:
-        doc_id = db.add_document(file.filename, saved_as, len(content), sha256, pages)
+        doc_id = db.add_document(file.filename, saved_as, len(content), sha256, pages, blobs)
     except db.DuplicateDocumentError:
-        # 3)의 확인과 6)의 기록 사이에 같은 파일이 먼저 기록된 경우(동시 업로드)
+        # 3)의 확인과 7)의 기록 사이에 같은 파일이 먼저 기록된 경우(동시 업로드)
         saved_path.unlink(missing_ok=True)
         raise HTTPException(
             status_code=409, detail=_duplicate_detail(db.find_document_by_sha256(sha256))

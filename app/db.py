@@ -52,6 +52,7 @@ def init_db():
                 document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,  -- 어느 문서의
                 page_no     INTEGER NOT NULL,  -- 몇 페이지(1부터)
                 text        TEXT    NOT NULL,  -- pypdf로 뽑은 글자(그림만 있으면 빈 문자열)
+                embedding   BLOB    NOT NULL,  -- 이 페이지의 벡터(float32 1024개 = 4096바이트). 지금은 페이지 = 청크
                 UNIQUE (document_id, page_no)
             )
             """
@@ -70,7 +71,12 @@ def init_db():
 
 
 def add_document(
-    filename: str, saved_as: str, size: int, sha256: str, pages: list[str]
+    filename: str,
+    saved_as: str,
+    size: int,
+    sha256: str,
+    pages: list[str],
+    embeddings: list[bytes],
 ) -> int:
     """문서 한 건과 그 페이지들을 기록하고 새로 붙은 문서 id를 돌려준다.
 
@@ -87,8 +93,11 @@ def add_document(
             doc_id = cur.lastrowid
             # executemany: 같은 문장을 여러 값으로 한 번에 실행. enumerate(..., start=1)로 1페이지부터 번호.
             conn.executemany(
-                "INSERT INTO pages (document_id, page_no, text) VALUES (?, ?, ?)",
-                [(doc_id, no, text) for no, text in enumerate(pages, start=1)],
+                "INSERT INTO pages (document_id, page_no, text, embedding) VALUES (?, ?, ?, ?)",
+                [
+                    (doc_id, no, text, emb)
+                    for no, (text, emb) in enumerate(zip(pages, embeddings, strict=True), start=1)
+                ],
             )
             return doc_id
     except sqlite3.IntegrityError as e:

@@ -1,5 +1,11 @@
+# PyTorch는 CPU 전용 버전을 받는다(GPU 버전보다 훨씬 작고, 노트북 GPU 드라이버와 무관하게 동작).
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # 직접 사용하는 패키지만 적는다. 버전을 고정해 어느 컴퓨터·Docker에서도 같은 동작을 보장한다.
 fastapi==0.165.1   # API 규칙(엔드포인트)을 정의하는 웹 프레임워크
 uvicorn==0.55.0    # 포트를 열고 요청을 받아 FastAPI에 넘겨 주는 ASGI 서버
 python-multipart==0.0.34  # 파일 업로드(multipart/form-data) 요청을 FastAPI가 해석하는 데 필요
 pypdf==7.2.0             # PDF에서 페이지별 글자 추출(순수 파이썬, BSD 라이선스)
+torch==2.15.0+cpu        # 임베딩 모델을 돌리는 딥러닝 라이브러리(CPU 버전)
+sentence-transformers==6.3.0  # 임베딩 모델(BAAI/bge-m3)을 불러와 글자 → 벡터 변환
+numpy==2.5.5             # 벡터 계산과 바이트 변환
