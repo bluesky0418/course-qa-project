@@ -8,6 +8,10 @@ from pathlib import Path
 DB_PATH = Path("data/app.db")
 
 
+class DuplicateDocumentError(Exception):
+    """같은 내용(sha256)의 문서가 이미 있을 때. main.py가 sqlite3를 몰라도 되게 여기서 바꿔 던진다."""
+
+
 @contextmanager
 def connect():
     """DB 연결을 열고, 끝나면 저장(commit)하고 닫는다. 도중에 오류가 나면 되돌린다(rollback)."""
@@ -34,6 +38,7 @@ def init_db():
                 filename    TEXT    NOT NULL,                   -- 사용자가 올린 원래 이름
                 saved_as    TEXT    NOT NULL UNIQUE,            -- data/uploads/ 안의 UUID 이름
                 size        INTEGER NOT NULL,                   -- 바이트
+                sha256      TEXT    NOT NULL UNIQUE,            -- 파일 내용 지문. 같은 파일 중복 업로드 방지
                 uploaded_at TEXT    NOT NULL DEFAULT (datetime('now'))  -- UTC 시각
             )
             """
@@ -51,22 +56,35 @@ def init_db():
         )
 
 
-def add_document(filename: str, saved_as: str, size: int) -> int:
+def add_document(filename: str, saved_as: str, size: int, sha256: str) -> int:
     """문서 한 건을 기록하고 새로 붙은 id를 돌려준다."""
+    try:
+        with connect() as conn:
+            # 값은 문자열로 이어 붙이지 않고 ? 자리에 따로 넘긴다(SQL 인젝션 방지).
+            cur = conn.execute(
+                "INSERT INTO documents (filename, saved_as, size, sha256) VALUES (?, ?, ?, ?)",
+                (filename, saved_as, size, sha256),
+            )
+            return cur.lastrowid
+    except sqlite3.IntegrityError as e:
+        # UNIQUE 위반 = 같은 파일이 동시에 두 번 들어와 앞의 확인을 둘 다 통과한 경우의 최종 방어선
+        raise DuplicateDocumentError(sha256) from e
+
+
+def find_document_by_sha256(sha256: str) -> dict | None:
+    """같은 내용의 문서가 있으면 그 기록을, 없으면 None을 돌려준다."""
     with connect() as conn:
-        # 값은 문자열로 이어 붙이지 않고 ? 자리에 따로 넘긴다(SQL 인젝션 방지).
-        cur = conn.execute(
-            "INSERT INTO documents (filename, saved_as, size) VALUES (?, ?, ?)",
-            (filename, saved_as, size),
-        )
-        return cur.lastrowid
+        row = conn.execute(
+            "SELECT id, filename FROM documents WHERE sha256 = ?", (sha256,)
+        ).fetchone()
+    return dict(row) if row else None
 
 
 def list_documents() -> list[dict]:
     """기록된 문서를 최신순으로 돌려준다."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, filename, saved_as, size, uploaded_at FROM documents ORDER BY id DESC"
+            "SELECT id, filename, saved_as, size, sha256, uploaded_at FROM documents ORDER BY id DESC"
         ).fetchall()
     return [dict(row) for row in rows]
 
