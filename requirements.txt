@@ -2,3 +2,4 @@
 fastapi==0.165.1   # API 규칙(엔드포인트)을 정의하는 웹 프레임워크
 uvicorn==0.55.0    # 포트를 열고 요청을 받아 FastAPI에 넘겨 주는 ASGI 서버
 python-multipart==0.0.34  # 파일 업로드(multipart/form-data) 요청을 FastAPI가 해석하는 데 필요
+pypdf==7.2.0             # PDF에서 페이지별 글자 추출(순수 파이썬, BSD 라이선스)

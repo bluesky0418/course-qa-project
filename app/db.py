@@ -18,6 +18,7 @@ def connect():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)  # data/ 폴더는 자동으로 안 생기므로
     conn = sqlite3.connect(DB_PATH)  # 파일이 없으면 SQLite가 자동으로 만든다
     conn.row_factory = sqlite3.Row  # 결과를 row["filename"]처럼 열 이름으로 꺼낼 수 있게
+    conn.execute("PRAGMA foreign_keys = ON")  # SQLite는 기본으로 외래 키 검사를 끄고 있어서 켠다
     try:
         yield conn  # with 블록 안의 코드가 여기서 실행된다
         conn.commit()  # 문제없이 끝났으면 저장
@@ -43,6 +44,18 @@ def init_db():
             )
             """
         )
+        # 페이지별 글자. 근거 페이지 표시와 Recall@k가 모두 페이지 단위라서 페이지를 기본 단위로 둔다.
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pages (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,  -- 어느 문서의
+                page_no     INTEGER NOT NULL,  -- 몇 페이지(1부터)
+                text        TEXT    NOT NULL,  -- pypdf로 뽑은 글자(그림만 있으면 빈 문자열)
+                UNIQUE (document_id, page_no)
+            )
+            """
+        )
         # 질문 기록. 3일차에 토큰 수·응답 시간 열을 추가해 5일차 비교표에 쓴다.
         conn.execute(
             """
@@ -56,8 +69,14 @@ def init_db():
         )
 
 
-def add_document(filename: str, saved_as: str, size: int, sha256: str) -> int:
-    """문서 한 건을 기록하고 새로 붙은 id를 돌려준다."""
+def add_document(
+    filename: str, saved_as: str, size: int, sha256: str, pages: list[str]
+) -> int:
+    """문서 한 건과 그 페이지들을 기록하고 새로 붙은 문서 id를 돌려준다.
+
+    문서와 페이지를 한 트랜잭션(with 블록 하나)으로 넣는다 → 중간에 실패하면 둘 다 없던 일이 된다.
+    "문서는 있는데 페이지가 반만 있는" 상태가 생기지 않는다.
+    """
     try:
         with connect() as conn:
             # 값은 문자열로 이어 붙이지 않고 ? 자리에 따로 넘긴다(SQL 인젝션 방지).
@@ -65,7 +84,13 @@ def add_document(filename: str, saved_as: str, size: int, sha256: str) -> int:
                 "INSERT INTO documents (filename, saved_as, size, sha256) VALUES (?, ?, ?, ?)",
                 (filename, saved_as, size, sha256),
             )
-            return cur.lastrowid
+            doc_id = cur.lastrowid
+            # executemany: 같은 문장을 여러 값으로 한 번에 실행. enumerate(..., start=1)로 1페이지부터 번호.
+            conn.executemany(
+                "INSERT INTO pages (document_id, page_no, text) VALUES (?, ?, ?)",
+                [(doc_id, no, text) for no, text in enumerate(pages, start=1)],
+            )
+            return doc_id
     except sqlite3.IntegrityError as e:
         # UNIQUE 위반 = 같은 파일이 동시에 두 번 들어와 앞의 확인을 둘 다 통과한 경우의 최종 방어선
         raise DuplicateDocumentError(sha256) from e
@@ -84,7 +109,24 @@ def list_documents() -> list[dict]:
     """기록된 문서를 최신순으로 돌려준다."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, filename, saved_as, size, sha256, uploaded_at FROM documents ORDER BY id DESC"
+            """
+            SELECT d.id, d.filename, d.saved_as, d.size, d.sha256, d.uploaded_at,
+                   (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count
+            FROM documents d
+            ORDER BY d.id DESC
+            """
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_pages(document_id: int) -> list[dict] | None:
+    """문서의 페이지들을 순서대로 돌려준다. 문서가 없으면 None."""
+    with connect() as conn:
+        if conn.execute("SELECT 1 FROM documents WHERE id = ?", (document_id,)).fetchone() is None:
+            return None
+        rows = conn.execute(
+            "SELECT page_no, text FROM pages WHERE document_id = ? ORDER BY page_no",
+            (document_id,),
         ).fetchall()
     return [dict(row) for row in rows]
 

@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
+from app.pdf_text import PdfTextError, extract_pages
 
 
 # 서버가 켜질 때 한 번 실행할 일: yield 앞 = 시작할 때, yield 뒤 = 꺼질 때.
@@ -31,8 +32,12 @@ def health():
     return {"status": "ok"}
 
 
-# POST /ingest: PDF 한 개를 받아 data/uploads/에 저장하고 DB에 기록한다.
-# (PDF 내용 읽기는 2일차)
+# 글자가 이보다 적은 페이지는 "그림 위주 페이지"로 보고 응답에 알려 준다.
+# (글자 추출만으로 정보가 빠지는지 판단하는 근거. 많으면 비전 LLM 페이지 설명을 검토)
+FEW_TEXT_CHARS = 50
+
+
+# POST /ingest: PDF 한 개를 받아 페이지별 글자를 뽑고, data/uploads/에 저장하고, DB에 기록한다.
 @app.post("/ingest")
 def ingest(file: UploadFile):
     # 1) 확장자 검사: 이름이 .pdf로 끝나지 않으면 거절
@@ -52,19 +57,25 @@ def ingest(file: UploadFile):
     if existing:
         raise HTTPException(status_code=409, detail=_duplicate_detail(existing))
 
-    # 4) 원래 이름 대신 임의의 고유 이름(UUID)으로 저장: 같은 이름 덮어쓰기와
+    # 4) 페이지별 글자 추출. 디스크에 저장하기 전에 해서, 읽을 수 없는 PDF는 저장 자체를 안 한다.
+    try:
+        pages = extract_pages(content)
+    except PdfTextError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    # 5) 원래 이름 대신 임의의 고유 이름(UUID)으로 저장: 같은 이름 덮어쓰기와
     #    "../" 같은 이름으로 다른 폴더에 쓰는 공격을 막는다.
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     saved_as = f"{uuid.uuid4().hex}.pdf"
     saved_path = UPLOAD_DIR / saved_as
     saved_path.write_bytes(content)
 
-    # 5) DB에 "원래 이름 ↔ 저장 이름" 기록. 기록에 실패하면 방금 저장한 파일도 지워서
+    # 6) DB에 문서("원래 이름 ↔ 저장 이름")와 페이지들을 함께 기록. 기록에 실패하면 방금 저장한 파일도 지워서
     #    DB에 없는 파일(주인 없는 파일)이 남지 않게 한다.
     try:
-        doc_id = db.add_document(file.filename, saved_as, len(content), sha256)
+        doc_id = db.add_document(file.filename, saved_as, len(content), sha256, pages)
     except db.DuplicateDocumentError:
-        # 3)의 확인과 기록 사이에 같은 파일이 먼저 기록된 경우(동시 업로드)
+        # 3)의 확인과 6)의 기록 사이에 같은 파일이 먼저 기록된 경우(동시 업로드)
         saved_path.unlink(missing_ok=True)
         raise HTTPException(
             status_code=409, detail=_duplicate_detail(db.find_document_by_sha256(sha256))
@@ -73,7 +84,15 @@ def ingest(file: UploadFile):
         saved_path.unlink(missing_ok=True)
         raise
 
-    return {"id": doc_id, "filename": file.filename, "saved_as": saved_as, "size": len(content)}
+    return {
+        "id": doc_id,
+        "filename": file.filename,
+        "saved_as": saved_as,
+        "size": len(content),
+        "page_count": len(pages),
+        # 글자가 거의 없는 페이지 번호(1부터). 그림·도표 위주라 검색에서 놓칠 수 있는 페이지.
+        "few_text_pages": [no for no, text in enumerate(pages, start=1) if len(text) < FEW_TEXT_CHARS],
+    }
 
 
 def _duplicate_detail(existing: dict | None) -> dict:
@@ -88,6 +107,16 @@ def _duplicate_detail(existing: dict | None) -> dict:
 @app.get("/documents")
 def documents():
     return db.list_documents()
+
+
+# GET /documents/{document_id}/pages: 한 문서의 페이지별 글자 (추출이 잘 됐는지 확인하는 용도)
+# {document_id}는 주소의 일부를 변수로 받는 "경로 매개변수". 타입이 int라 숫자가 아니면 422.
+@app.get("/documents/{document_id}/pages")
+def document_pages(document_id: int):
+    pages = db.get_pages(document_id)
+    if pages is None:
+        raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
+    return pages
 
 
 # POST /ask의 요청 본문 형식. FastAPI가 JSON을 이 모양으로 검사하고,
