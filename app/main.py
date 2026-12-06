@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app import db, embedding
+from app.search import search
 from app.pdf_text import PdfTextError, extract_pages
 
 
@@ -130,15 +131,31 @@ def document_pages(document_id: int):
 class AskRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)  # 앞뒤 공백 제거 → "   "는 빈 질문으로 처리
     question: str = Field(min_length=1, max_length=1000)
+    top_k: int = Field(default=5, ge=1, le=20)  # 근거 후보 페이지 수. 안 보내면 5
 
 
-# POST /ask: 질문을 받아 기록하고 답변을 돌려준다.
-# 지금은 임시 답변. 2일차(검색), 3일차(LLM 생성)에 이 자리만 바꾼다.
+# 응답에 넣을 페이지 글자 미리보기 길이(전체 글자는 GET /documents/{id}/pages)
+PREVIEW_CHARS = 200
+
+
+# POST /ask: 질문 → 관련 페이지 상위 k개 검색 → 기록 → 응답.
+# 답변 문장은 아직 임시. 3일차에 검색된 페이지를 LLM에 넣어 답변을 만든다.
 @app.post("/ask")
 def ask(req: AskRequest):
-    answer = "(임시) 아직 답변 기능이 없습니다."
-    query_id = db.add_query(req.question, answer)
-    return {"id": query_id, "question": req.question, "answer": answer}
+    hits = search(req.question, k=req.top_k)
+    sources = [
+        {key: h[key] for key in ("document_id", "filename", "page_no", "score")} for h in hits
+    ]
+    answer = "(임시) 3일차에 LLM 답변이 들어갑니다. 지금은 근거 후보 페이지만 보여 줍니다."
+    query_id = db.add_query(req.question, answer, sources)
+    return {
+        "id": query_id,
+        "question": req.question,
+        "answer": answer,
+        "sources": [
+            {**src, "preview": h["text"][:PREVIEW_CHARS]} for src, h in zip(sources, hits)
+        ],
+    }
 
 
 # GET /queries: 질문 기록 목록 (DB에 잘 들어갔는지 확인하는 용도)

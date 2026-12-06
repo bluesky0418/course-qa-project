@@ -1,5 +1,6 @@
 """SQLite 저장 담당. main.py(입구)는 여기 함수만 부르고 SQL은 이 파일에만 둔다."""
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -64,6 +65,7 @@ def init_db():
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 question   TEXT    NOT NULL,
                 answer     TEXT    NOT NULL,
+                sources    TEXT    NOT NULL DEFAULT '[]',  -- 검색된 근거 페이지 목록(JSON). 나중에 검색 결과를 분석하려고 남김
                 created_at TEXT    NOT NULL DEFAULT (datetime('now'))  -- UTC 시각
             )
             """
@@ -140,12 +142,12 @@ def get_pages(document_id: int) -> list[dict] | None:
     return [dict(row) for row in rows]
 
 
-def add_query(question: str, answer: str) -> int:
-    """질문과 답변 한 쌍을 기록하고 id를 돌려준다."""
+def add_query(question: str, answer: str, sources: list[dict]) -> int:
+    """질문·답변·근거 페이지를 기록하고 id를 돌려준다. 근거는 JSON 문자열로 저장한다."""
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO queries (question, answer) VALUES (?, ?)",
-            (question, answer),
+            "INSERT INTO queries (question, answer, sources) VALUES (?, ?, ?)",
+            (question, answer, json.dumps(sources, ensure_ascii=False)),
         )
         return cur.lastrowid
 
@@ -154,6 +156,19 @@ def list_queries() -> list[dict]:
     """질문 기록을 최신순으로 돌려준다."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT id, question, answer, created_at FROM queries ORDER BY id DESC"
+            "SELECT id, question, answer, sources, created_at FROM queries ORDER BY id DESC"
+        ).fetchall()
+    return [{**dict(row), "sources": json.loads(row["sources"])} for row in rows]
+
+
+def get_all_page_vectors() -> list[dict]:
+    """검색용: 모든 페이지의 (문서, 페이지 번호, 글자, 벡터)를 돌려준다."""
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.document_id, d.filename, p.page_no, p.text, p.embedding
+            FROM pages p JOIN documents d ON d.id = p.document_id
+            ORDER BY p.document_id, p.page_no
+            """
         ).fetchall()
     return [dict(row) for row in rows]
