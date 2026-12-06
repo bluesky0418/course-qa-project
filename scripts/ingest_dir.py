@@ -29,16 +29,16 @@ def main() -> int:
     args = parser.parse_args()
 
     if not args.folder.is_dir():
-        print(f"폴더가 아닙니다: {args.folder}")
+        print(f"폴더가 아닙니다: {args.folder}", flush=True)
         return 1
 
     files = sorted(args.folder.glob("*.pdf"), key=natural_key)
     if not files:
-        print(f"PDF가 없습니다: {args.folder}")
+        print(f"PDF가 없습니다: {args.folder}", flush=True)
         return 1
 
     db.init_db()  # 서버를 거치지 않으므로 표 준비를 직접 한다
-    print(f"{len(files)}개 파일 처리 시작 (첫 파일은 모델 로딩 때문에 더 오래 걸림)")
+    print(f"{len(files)}개 파일 처리 시작 (첫 파일은 모델 로딩 때문에 더 오래 걸림)", flush=True)
 
     ok = skipped = failed = total_pages = 0
     started = time.time()
@@ -49,15 +49,15 @@ def main() -> int:
         except IngestError as e:
             if e.status_code == 409:
                 skipped += 1
-                print(f"  건너뜀  {path.name} (이미 있음: id {e.detail.get('existing_id')})")
+                print(f"  건너뜀  {path.name} (이미 있음: id {e.detail.get('existing_id')})", flush=True)
             else:
                 failed += 1
-                print(f"  실패    {path.name}: {e.detail}")
+                print(f"  실패    {path.name}: {e.detail}", flush=True)
             continue
         ok += 1
         total_pages += r["page_count"]
         few = f", 글자 적은 페이지 {r['few_text_pages']}" if r["few_text_pages"] else ""
-        print(f"  완료    {path.name}: id {r['id']}, {r['page_count']}쪽, {time.time() - t:.1f}초{few}")
+        print(f"  완료    {path.name}: id {r['id']}, {r['page_count']}쪽, {time.time() - t:.1f}초{few}", flush=True)
 
     print(
         f"\n완료 {ok}개({total_pages}쪽) / 건너뜀 {skipped}개 / 실패 {failed}개, "
