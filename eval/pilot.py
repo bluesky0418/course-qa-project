@@ -1,4 +1,7 @@
-"""예비 시험: 검색 방식별로 정답 페이지를 얼마나 잘 찾는지 비교한다(LLM 없음, 무료).
+"""예비 시험: 검색 방식별로 정답 페이지를 얼마나 잘 찾는지 비교한다.
+
+E·F는 LLM으로 질문을 재작성한다(유료, 전체 10원 미만). 결과를 pilot_rewrites.json에 저장해
+다시 실행하면 같은 검색어를 무료로 쓴다. 프롬프트를 바꿨으면 그 파일을 지우고 실행한다.
 
 사용법 (프로젝트 루트에서, 강의 PDF를 업로드한 뒤):
     python -m eval.pilot
@@ -7,6 +10,8 @@
   C  BM25        키워드 검색(단어가 겹치는 정도)
   D  dense       다국어 임베딩(bge-m3) 코사인 유사도
   H  hybrid      C와 D의 순위를 RRF로 합침
+  E  rewrite     질문을 영어 검색어로 재작성한 뒤 D
+  F  rewrite+H   질문을 영어 검색어로 재작성한 뒤 H
 지표 (질문 유형 ko / mix / en 별로)
   R@1, R@5   정답 페이지가 상위 1개 / 5개 안에 있는 질문의 비율
   MRR        첫 정답 순위의 역수 평균(1위=1, 2위=0.5, ...). 순위까지 반영하는 지표
@@ -19,9 +24,10 @@ from pathlib import Path
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from app import db, embedding
+from app import db, embedding, llm
 
 QUESTIONS = Path(__file__).with_name("pilot_questions.json")
+REWRITES = Path(__file__).with_name("pilot_rewrites.json")
 TYPES = ("ko", "mix", "en")
 RRF_K = 60  # RRF 상수. 순위가 낮은 결과의 영향을 줄이는 값(관례적으로 60)
 
@@ -59,6 +65,24 @@ def first_hit(ranking: np.ndarray, gold: set[int]) -> int | None:
     return None
 
 
+def load_rewrites(questions: list[str]) -> dict[str, str]:
+    """질문 → 영어 검색어. 저장된 것은 그대로 쓰고 없는 것만 LLM에 묻는다."""
+    cache = json.loads(REWRITES.read_text(encoding="utf-8")) if REWRITES.exists() else {}
+    used = []
+    try:
+        for q in questions:
+            if q not in cache:
+                r = llm.rewrite_query(q)
+                cache[q] = r["query"]
+                used.append(r)
+    finally:  # 중간에 실패해도 이미 돈을 낸 결과는 남긴다
+        REWRITES.write_text(json.dumps(cache, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if used:
+        avg = {k: sum(r[k] for r in used) / len(used) for k in ("input_tokens", "output_tokens", "ms")}
+        print(f"질문 재작성 {len(used)}번, 평균 {avg}")
+    return cache
+
+
 def main():
     rows = db.get_all_page_vectors()
     if not rows:
@@ -70,7 +94,8 @@ def main():
     bm25 = BM25Okapi([tokenize(r["text"]) for r in rows])
 
     items = json.loads(QUESTIONS.read_text(encoding="utf-8"))["items"]
-    configs = ("C BM25", "D dense", "H hybrid")
+    configs = ("C BM25", "D dense", "H hybrid", "E rewrite", "F rew+H")
+    rewrites = load_rewrites([item[t] for item in items for t in TYPES])
     ranks = {(c, t): [] for c in configs for t in TYPES}  # 질문마다 첫 정답 순위
     misses = []
 
@@ -81,12 +106,15 @@ def main():
             r_c = rank_bm25(bm25, q)
             r_d = rank_dense(M, embedding.embed_query(q))
             r_h = rank_rrf(r_c, r_d)
-            for c, ranking in zip(configs, (r_c, r_d, r_h)):
+            q_en = rewrites[q]
+            r_e = rank_dense(M, embedding.embed_query(q_en))
+            r_f = rank_rrf(rank_bm25(bm25, q_en), r_e)
+            for c, ranking in zip(configs, (r_c, r_d, r_h, r_e, r_f)):
                 hit = first_hit(ranking, gold)
                 ranks[(c, t)].append(hit)
-                if c == "D dense" and (hit is None or hit > 5):
+                if c in ("D dense", "E rewrite") and (hit is None or hit > 5):
                     top = [f"{keys[i][0]}-{keys[i][1]}" for i in ranking[:3]]
-                    misses.append(f"  [{t}] {item['id']}: 정답 {item['gold']} → 순위 {hit}, 상위3 {top}")
+                    misses.append(f"  {c[0]} [{t}] {item['id']}: 정답 {item['gold']} → 순위 {hit}, 상위3 {top}")
 
     def metrics(hits):
         n = len(hits)
@@ -104,7 +132,7 @@ def main():
             r1, r5, mrr = metrics(ranks[(c, t)])
             line += f"| {r1:.2f}  {r5:.2f}  {mrr:.2f}   "
         print(line)
-    print("\nD(dense)에서 정답이 상위 5위 밖인 질문:")
+    print("\nD·E에서 정답이 상위 5위 밖인 질문:")
     print("\n".join(misses) if misses else "  없음")
 
 

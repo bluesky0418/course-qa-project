@@ -8,12 +8,16 @@ from pathlib import Path
 # DB 전체가 이 파일 하나. data/는 Git 제외. 프로젝트 루트 기준 상대 경로.
 DB_PATH = Path("data/app.db")
 
-# queries 표의 측정값 열(이름 → 타입). 값은 llm.generate_answer가 만든다.
+# queries 표의 측정값 열(이름 → 타입). 값은 main.py의 ask()가 모아서 넘긴다.
 QUERY_METRICS = {
     "answerable": "INTEGER",  # 자료에 답이 있었나(1/0)
     "model": "TEXT",
     "input_tokens": "INTEGER",
     "output_tokens": "INTEGER",
+    "search_query": "TEXT",  # 재작성한 영어 검색어(재작성하지 않았으면 NULL)
+    "rewrite_input_tokens": "INTEGER",
+    "rewrite_output_tokens": "INTEGER",
+    "rewrite_ms": "INTEGER",
     "search_ms": "INTEGER",  # 질문 임베딩 + 검색 시간
     "llm_ms": "INTEGER",  # LLM 응답 시간
 }

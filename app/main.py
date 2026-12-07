@@ -1,3 +1,4 @@
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -6,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
 from app.ingest import IngestError, ingest_pdf
-from app.llm import LLMError, generate_answer
+from app.llm import LLMError, generate_answer, rewrite_query
 from app.search import search
 
 
@@ -58,6 +59,7 @@ def document_pages(document_id: int):
 class AskRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)  # 앞뒤 공백 제거 → "   "는 빈 질문으로 처리
     question: str = Field(min_length=1, max_length=1000)
+    rewrite: bool = True  # 한글 질문을 영어 검색어로 바꿔 검색할지(끄면 원래 질문으로 검색)
     top_k: int = Field(default=5, ge=1, le=20)  # 근거 후보 페이지 수. 안 보내면 5
 
 
@@ -65,13 +67,29 @@ class AskRequest(BaseModel):
 PREVIEW_CHARS = 200
 
 
-# POST /ask: 질문 → 관련 페이지 상위 k개 검색 → 그 페이지를 근거로 LLM이 답변 → 기록 → 응답.
+# POST /ask: 질문 → (한글이면) 영어 검색어로 재작성 → 관련 페이지 상위 k개 검색 → 그 페이지를 근거로 LLM이 답변 → 기록 → 응답.
 @app.post("/ask")
 def ask(req: AskRequest):
+    metrics = {}
+    query = req.question
+    # 영어 질문은 이미 슬라이드와 같은 언어라 재작성하지 않는다(예비 시험에서 R@1이 오히려 낮아짐).
+    if req.rewrite and re.search("[가-힣]", req.question):
+        try:
+            r = rewrite_query(req.question)
+            query = r["query"]
+            metrics = {
+                "search_query": query,
+                "rewrite_input_tokens": r["input_tokens"],
+                "rewrite_output_tokens": r["output_tokens"],
+                "rewrite_ms": r["ms"],
+            }
+        except LLMError:
+            pass  # 재작성은 검색을 돕는 단계일 뿐이므로, 실패하면 원래 질문으로 검색한다
+
     start = time.perf_counter()
-    hits = search(req.question, k=req.top_k)
+    hits = search(query, k=req.top_k)
     search_ms = round((time.perf_counter() - start) * 1000)
-    if not hits:  # 올린 문서가 없으면 돈이 드는 LLM을 부르지 않는다
+    if not hits:
         raise HTTPException(status_code=409, detail="먼저 강의 PDF를 올려 주세요.")
 
     try:
@@ -80,7 +98,7 @@ def ask(req: AskRequest):
         # 502: 우리 서버가 아니라 뒤에서 부른 외부 서비스(LLM)가 실패했다는 뜻
         raise HTTPException(status_code=502, detail=str(e))
 
-    metrics = {k: v for k, v in result.items() if k not in ("answer", "cited")}
+    metrics |= {k: v for k, v in result.items() if k not in ("answer", "cited")}
     metrics["search_ms"] = search_ms
     # cited: 검색된 후보 중 LLM이 실제로 근거로 쓴 페이지인지
     sources = [
