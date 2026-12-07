@@ -46,12 +46,18 @@ def rank_dense(M: np.ndarray, q: np.ndarray) -> np.ndarray:
 
 
 def rank_bm25(bm25: BM25Okapi, question: str) -> np.ndarray:
-    return np.argsort(-bm25.get_scores(tokenize(question)), kind="stable")
+    """점수가 0보다 큰(단어가 하나라도 겹친) 페이지만 순위를 매긴다.
+
+    0점 페이지까지 넣으면 동점이 그냥 쪽 순서로 줄을 서서, 의미 없는 순위가 하이브리드를 망친다.
+    """
+    scores = bm25.get_scores(tokenize(question))
+    order = np.argsort(-scores, kind="stable")
+    return order[scores[order] > 0]
 
 
 def rank_rrf(*rankings: np.ndarray) -> np.ndarray:
-    """여러 순위를 합친다: 각 방식에서 r위인 페이지에 1/(RRF_K + r)점을 더한다."""
-    score = np.zeros(len(rankings[0]))
+    """여러 순위를 합친다: 각 방식에서 r위인 페이지에 1/(RRF_K + r)점을 더한다. 순위에 없는 페이지는 0점."""
+    score = np.zeros(max(len(r) for r in rankings))  # 임베딩 순위에는 모든 페이지가 들어 있다
     for ranking in rankings:
         score[ranking] += 1.0 / (RRF_K + np.arange(1, len(ranking) + 1))
     return np.argsort(-score)
@@ -65,9 +71,9 @@ def first_hit(ranking: np.ndarray, gold: set[int]) -> int | None:
     return None
 
 
-def load_rewrites(questions: list[str]) -> dict[str, str]:
+def load_rewrites(questions: list[str], path: Path = REWRITES) -> dict[str, str]:
     """질문 → 영어 검색어. 저장된 것은 그대로 쓰고 없는 것만 LLM에 묻는다."""
-    cache = json.loads(REWRITES.read_text(encoding="utf-8")) if REWRITES.exists() else {}
+    cache = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     used = []
     try:
         for q in questions:
@@ -76,7 +82,7 @@ def load_rewrites(questions: list[str]) -> dict[str, str]:
                 cache[q] = r["query"]
                 used.append(r)
     finally:  # 중간에 실패해도 이미 돈을 낸 결과는 남긴다
-        REWRITES.write_text(json.dumps(cache, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(cache, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     if used:
         avg = {k: sum(r[k] for r in used) / len(used) for k in ("input_tokens", "output_tokens", "ms")}
         print(f"질문 재작성 {len(used)}번, 평균 {avg}")
