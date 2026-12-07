@@ -5,6 +5,7 @@
 결과: eval/results_answers.json. 중간에 멈춰도 다시 실행하면 이어서 한다.
 
 A LLM만(사전 지식) / B 범위 전체 페이지를 통째로 / C BM25 / D 임베딩 / E 재작성+임베딩 (C~E는 상위 5쪽)
+E10 E와 같지만 상위 10쪽(5-4, 824쪽에서만)
 질문은 테스트셋의 type에 적힌 언어 하나로 묻는다(한국어 30, 혼용 14, 영어 10 + 답 없음 6).
 """
 
@@ -27,7 +28,7 @@ from eval.search_eval import REWRITES, SCALES, TESTSET
 OUT = Path(__file__).with_name("results_answers.json")
 TOP_K = 5
 WORKERS = 4
-BUDGET = 6.5  # 달러. 넘으면 멈춘다
+BUDGET = 6.7  # 달러. 넘으면 멈춘다
 # Sonnet 5.5 요금(토큰당 달러): 일반 입력, 캐시 쓰기, 캐시 읽기, 출력
 PRICE = {"input": 2e-6, "cache_write": 2.5e-6, "cache_read": 0.1e-6, "output": 10e-6}
 
@@ -135,12 +136,12 @@ def main(scales: list[str]):
             if cfg == "C":
                 ranking = rank_bm25(bm25, q)
             else:
-                ranking = rank_dense(M, vec[rewrites.get(q, q) if cfg == "E" else q])
-            return [rows[i] for i in ranking[:TOP_K]]
+                ranking = rank_dense(M, vec[rewrites.get(q, q) if cfg in ("E", "E10") else q])
+            return [rows[i] for i in ranking[: 10 if cfg == "E10" else TOP_K]]
 
-        for cfg in "ABCDE":
+        for cfg in ("A", "B", "C", "D", "E", "E10"):
             # A는 자료를 안 쓰므로 규모와 무관 → large에서 한 번만, 자료에 있는 질문으로
-            if cfg == "A" and scale != "large":
+            if cfg in ("A", "E10") and scale != "large":
                 continue
             qs = [x for x in todo if cfg != "A" or x["gold"]]
             if cfg == "B":

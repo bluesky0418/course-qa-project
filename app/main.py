@@ -86,7 +86,7 @@ class AskRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)  # 앞뒤 공백 제거 → "   "는 빈 질문으로 처리
     question: str = Field(min_length=1, max_length=1000)
     rewrite: bool = True  # 한글 질문을 영어 검색어로 바꿔 검색할지(끄면 원래 질문으로 검색)
-    top_k: int = Field(default=5, ge=1, le=20)  # 근거 후보 페이지 수. 안 보내면 5
+    top_k: int = Field(default=10, ge=1, le=20)  # 근거 후보 페이지 수. 5-4 실험에서 5쪽보다 10쪽이 정답이 많았다
 
 
 # 응답에 넣을 페이지 글자 미리보기 길이(전체 글자는 GET /documents/{id}/pages)
@@ -168,7 +168,7 @@ class ExamRequest(BaseModel):
         return self
 
 
-EXAM_TOP_K = 10  # 주제로 낼 때 읽을 페이지 수. 문제를 여러 개 만들어야 해서 /ask(5쪽)보다 많게
+EXAM_TOP_K = 10  # 주제로 낼 때 읽을 페이지 수. 문제를 여러 개 만들어야 해서 넉넉하게
 
 
 # POST /exam: 예상 시험문제. 주제 → 검색된 페이지로, 강의 → 그 강의 전체 페이지로 문제를 만든다.
