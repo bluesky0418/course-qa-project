@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"  # 내 컴퓨터에서만 접속. 같은 와이파이의 다른 사람이 내 API 요금을 쓰지 못하게
+    env_file: .env  # API 키는 이미지에 넣지 않고 실행할 때 전달
+    volumes:
+      - ./data:/srv/data  # DB와 PDF. 컨테이너를 지워도 남는다
+      - ${HOME}/.cache/huggingface:/models  # 임베딩 모델. 이미 받은 것을 다시 쓴다(없으면 처음에 내려받음)

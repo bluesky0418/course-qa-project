@@ -1,5 +1,6 @@
 """LLM 호출 담당. 검색된 페이지를 근거로 답을 만들고, 토큰 수와 응답 시간을 함께 돌려준다."""
 
+import os
 import time
 from functools import lru_cache
 
@@ -70,7 +71,8 @@ def _exam_model(count: int) -> type[BaseModel]:
 @lru_cache(maxsize=1)
 def _client() -> anthropic.Anthropic:
     # .env를 읽기만 하고 환경 변수로 내보내지는 않는다(다른 프로그램이 이 키를 쓰지 않게).
-    key = dotenv_values(".env").get("ANTHROPIC_API_KEY")
+    # Docker에서는 .env 파일이 없고 compose가 컨테이너 안의 환경 변수로 넣어 준다.
+    key = dotenv_values(".env").get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise LLMError(".env에 ANTHROPIC_API_KEY가 없습니다.")
     return anthropic.Anthropic(api_key=key, timeout=120.0)
