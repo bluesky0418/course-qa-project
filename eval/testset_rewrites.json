@@ -106,5 +106,10 @@
  "파일 시스템 검사 도구는 비트맵과 아이노드 정보가 서로 맞지 않을 때 어느 쪽을 믿고 불일치를 해결하나요?": "How does a file system consistency checker like fsck resolve inconsistencies between the block bitmap and inode information?",
  "fsck는 bitmap과 inode 정보가 서로 맞지 않을 때 어느 쪽을 믿고 inconsistency를 해결하나요?": "How does fsck resolve inconsistencies when the bitmap and inode information disagree?",
  "로그 구조 파일 시스템에서 디스크 위의 한 블록이 아직 쓰이는 블록인지 죽은 블록인지 어떻게 판별하는가?": "How does a log-structured file system determine whether a block on disk is live or dead?",
- "LFS에서 disk의 어떤 block이 live인지 dead인지 어떻게 판별하는가?": "How does LFS determine whether a disk block is live or dead?"
+ "LFS에서 disk의 어떤 block이 live인지 dead인지 어떻게 판별하는가?": "How does LFS determine whether a disk block is live or dead?",
+ "은행원 알고리즘은 안전 상태인지 어떻게 검사하나요?": "How does the banker's algorithm check whether a system is in a safe state?",
+ "우선순위 역전이 일어났을 때 우선순위 상속은 어떻게 해결하나요?": "How does priority inheritance resolve priority inversion?",
+ "피터슨 알고리즘은 두 프로세스의 상호 배제를 어떻게 보장하나요?": "How does Peterson's algorithm guarantee mutual exclusion between two processes?",
+ "버디 할당기는 해제된 블록을 어떻게 합치나요?": "How does the buddy allocator coalesce freed blocks?",
+ "Linux kernel의 RCU에서 grace period는 뭐야?": "What is a grace period in RCU (read-copy-update) in the Linux kernel?"
 }
