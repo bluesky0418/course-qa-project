@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 240" width="720" height="240" role="img" aria-label="한국어 질문을 영어 검색어로 바꾸면 영어로 물은 만큼 찾는다" font-family="system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif"><rect width="720" height="240" rx="8" fill="#ffffff"/>
+<text x="24.0" y="36.0" font-size="18" fill="#191919" text-anchor="start" font-weight="600">한국어 질문을 영어 검색어로 바꾸면 영어로 물은 만큼 찾는다</text>
+<text x="24.0" y="60.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">824쪽, 54문제 중 상위 5쪽 안에 정답 쪽이 있는 문제 수</text>
+<text x="248.0" y="99.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">한국어: 키워드 검색</text>
+<path d="M260,84 h3.5 a3.5,3.5 0 0 1 3.5,3.5 v13.0 a3.5,3.5 0 0 1 -3.5,3.5 H260 z" fill="#b4b4b4"/>
+<text x="275.0" y="99.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">1</text>
+<text x="248.0" y="135.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">한국어: 임베딩</text>
+<path d="M260,120 h326.7 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="598.7" y="135.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">47</text>
+<text x="248.0" y="171.0" font-size="14" fill="#191919" text-anchor="end" font-weight="600">한국어: 재작성 + 임베딩</text>
+<path d="M260,156 h361.9 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#257de0"/>
+<text x="633.9" y="171.0" font-size="14" fill="#191919" text-anchor="start" font-weight="600">52</text>
+<text x="248.0" y="207.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">영어로 질문: 임베딩</text>
+<path d="M260,192 h361.9 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="633.9" y="207.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">52</text>
+<line x1="260" y1="76" x2="260" y2="220" stroke="#e6e6e6"/>
+</svg>

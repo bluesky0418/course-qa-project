@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 312" width="720" height="312" role="img" aria-label="RAG에 10쪽을 주면 통째로 넣기와 정답 수가 비슷하다" font-family="system-ui, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif"><rect width="720" height="312" rx="8" fill="#ffffff"/>
+<text x="24.0" y="36.0" font-size="18" fill="#191919" text-anchor="start" font-weight="600">RAG에 10쪽을 주면 통째로 넣기와 정답 수가 비슷하다</text>
+<text x="24.0" y="60.0" font-size="13" fill="#666666" text-anchor="start" font-weight="400">824쪽, 답이 자료에 있는 54문제 중 정답 수 (LLM 채점)</text>
+<text x="248.0" y="99.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">LLM만 (자료 없음)</text>
+<path d="M260,84 h354.9 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="626.9" y="99.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">51</text>
+<text x="248.0" y="135.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">PDF 통째로 넣기</text>
+<path d="M260,120 h369.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="641.0" y="135.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">53</text>
+<text x="248.0" y="171.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">RAG: 키워드 검색, 5쪽</text>
+<path d="M260,156 h150.8 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="422.8" y="171.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">22</text>
+<text x="248.0" y="207.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">RAG: 임베딩, 5쪽</text>
+<path d="M260,192 h319.7 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="591.7" y="207.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">46</text>
+<text x="248.0" y="243.0" font-size="14" fill="#191919" text-anchor="end" font-weight="400">RAG: 질문 재작성, 5쪽</text>
+<path d="M260,228 h333.8 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#b4b4b4"/>
+<text x="605.8" y="243.0" font-size="14" fill="#191919" text-anchor="start" font-weight="400">48</text>
+<text x="248.0" y="279.0" font-size="14" fill="#191919" text-anchor="end" font-weight="600">RAG: 질문 재작성, 10쪽</text>
+<path d="M260,264 h376.0 a4.0,4.0 0 0 1 4.0,4.0 v12.0 a4.0,4.0 0 0 1 -4.0,4.0 H260 z" fill="#257de0"/>
+<text x="648.0" y="279.0" font-size="14" fill="#191919" text-anchor="start" font-weight="600">54</text>
+<line x1="260" y1="76" x2="260" y2="292" stroke="#e6e6e6"/>
+</svg>
