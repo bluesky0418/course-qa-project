@@ -3,11 +3,11 @@ import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, UploadFile
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import db
 from app.ingest import IngestError, ingest_pdf
-from app.llm import LLMError, generate_answer, rewrite_query
+from app.llm import LLMError, generate_answer, generate_exam, rewrite_query
 from app.search import search
 
 
@@ -67,25 +67,27 @@ class AskRequest(BaseModel):
 PREVIEW_CHARS = 200
 
 
+def make_search_query(text: str) -> tuple[str, dict]:
+    """한글이 있으면 영어 검색어로 재작성한다. (검색어, 측정값)을 돌려준다. /ask와 /exam이 함께 쓴다."""
+    # 영어는 이미 슬라이드와 같은 언어라 재작성하지 않는다(예비 시험에서 R@1이 오히려 낮아짐).
+    if not re.search("[가-힣]", text):
+        return text, {}
+    try:
+        r = rewrite_query(text)
+    except LLMError:
+        return text, {}  # 재작성은 검색을 돕는 단계일 뿐이므로, 실패하면 원래 글로 검색한다
+    return r["query"], {
+        "search_query": r["query"],
+        "rewrite_input_tokens": r["input_tokens"],
+        "rewrite_output_tokens": r["output_tokens"],
+        "rewrite_ms": r["ms"],
+    }
+
+
 # POST /ask: 질문 → (한글이면) 영어 검색어로 재작성 → 관련 페이지 상위 k개 검색 → 그 페이지를 근거로 LLM이 답변 → 기록 → 응답.
 @app.post("/ask")
 def ask(req: AskRequest):
-    metrics = {}
-    query = req.question
-    # 영어 질문은 이미 슬라이드와 같은 언어라 재작성하지 않는다(예비 시험에서 R@1이 오히려 낮아짐).
-    if req.rewrite and re.search("[가-힣]", req.question):
-        try:
-            r = rewrite_query(req.question)
-            query = r["query"]
-            metrics = {
-                "search_query": query,
-                "rewrite_input_tokens": r["input_tokens"],
-                "rewrite_output_tokens": r["output_tokens"],
-                "rewrite_ms": r["ms"],
-            }
-        except LLMError:
-            pass  # 재작성은 검색을 돕는 단계일 뿐이므로, 실패하면 원래 질문으로 검색한다
-
+    query, metrics = make_search_query(req.question) if req.rewrite else (req.question, {})
     start = time.perf_counter()
     hits = search(query, k=req.top_k)
     search_ms = round((time.perf_counter() - start) * 1000)
@@ -124,3 +126,42 @@ def ask(req: AskRequest):
 @app.get("/queries")
 def queries():
     return db.list_queries()
+
+
+# POST /exam의 요청 본문: 주제(topic)나 강의(document_id) 중 하나만 고른다.
+class ExamRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    topic: str | None = Field(default=None, min_length=1, max_length=200)
+    document_id: int | None = None
+    count: int = Field(default=5, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def exactly_one(self):
+        if (self.topic is None) == (self.document_id is None):
+            raise ValueError("topic과 document_id 중 하나만 보내 주세요.")
+        return self
+
+
+EXAM_TOP_K = 10  # 주제로 낼 때 읽을 페이지 수. 문제를 여러 개 만들어야 해서 /ask(5쪽)보다 많게
+
+
+# POST /exam: 예상 시험문제. 주제 → 검색된 페이지로, 강의 → 그 강의 전체 페이지로 문제를 만든다.
+@app.post("/exam")
+def exam(req: ExamRequest):
+    if req.topic:
+        query, _ = make_search_query(req.topic)
+        pages = search(query, k=EXAM_TOP_K)
+        if not pages:
+            raise HTTPException(status_code=409, detail="먼저 강의 PDF를 올려 주세요.")
+    else:
+        doc = next((d for d in db.list_documents() if d["id"] == req.document_id), None)
+        if doc is None:
+            raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
+        pages = [
+            {**p, "document_id": doc["id"], "filename": doc["filename"]}
+            for p in db.get_pages(doc["id"])
+        ]
+    try:
+        return generate_exam(pages, req.count, req.topic)
+    except LLMError as e:
+        raise HTTPException(status_code=502, detail=str(e))
