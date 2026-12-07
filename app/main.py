@@ -1,12 +1,14 @@
 import re
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app import db
-from app.ingest import IngestError, ingest_pdf
+from app.ingest import UPLOAD_DIR, IngestError, ingest_pdf
 from app.llm import LLMError, generate_answer, generate_exam, rewrite_query
 from app.search import search
 
@@ -20,6 +22,15 @@ async def lifespan(app: FastAPI):
 
 # 서버의 "규칙표". uvicorn이 이 app 객체를 찾아서 실행한다.
 app = FastAPI(title="Course QA", lifespan=lifespan)
+
+INDEX_HTML = Path(__file__).with_name("static") / "index.html"
+
+
+# GET /: 웹 화면(HTML 한 장). 화면 속 자바스크립트가 아래 API들을 부른다. API가 아니므로 /docs에서는 숨긴다.
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(INDEX_HTML)
+
 
 # GET /health 요청이 오면 이 함수를 실행해 결과를 JSON으로 돌려준다.
 # 서버가 살아 있는지 확인하는 용도 (4일차 Docker 상태 확인에도 사용).
@@ -52,6 +63,21 @@ def document_pages(document_id: int):
     if pages is None:
         raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
     return pages
+
+
+# GET /documents/{document_id}/file: 원본 PDF. 근거 페이지를 눌러 직접 확인하는 용도.
+# 주소 뒤에 #page=5를 붙이면 브라우저가 5쪽을 연다.
+@app.get("/documents/{document_id}/file")
+def document_file(document_id: int):
+    doc = db.get_document(document_id)
+    if doc is None or not (UPLOAD_DIR / doc["saved_as"]).is_file():
+        raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
+    return FileResponse(
+        UPLOAD_DIR / doc["saved_as"],
+        media_type="application/pdf",
+        filename=doc["filename"],
+        content_disposition_type="inline",  # 내려받지 않고 브라우저에서 바로 보기
+    )
 
 
 # POST /ask의 요청 본문 형식. FastAPI가 JSON을 이 모양으로 검사하고,
@@ -154,7 +180,7 @@ def exam(req: ExamRequest):
         if not pages:
             raise HTTPException(status_code=409, detail="먼저 강의 PDF를 올려 주세요.")
     else:
-        doc = next((d for d in db.list_documents() if d["id"] == req.document_id), None)
+        doc = db.get_document(req.document_id)
         if doc is None:
             raise HTTPException(status_code=404, detail="문서를 찾을 수 없습니다.")
         pages = [

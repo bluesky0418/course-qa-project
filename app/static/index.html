@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>수업자료 Q&A</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg:#f6f7f5; --card:#fff; --text:#1d2521; --muted:#5d6862; --line:#d9dfdb; --accent:#17664a; --soft:#e6f1ec; --error:#a32626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141816; --card:#1d2320; --text:#e6ebe8; --muted:#9ba7a1; --line:#343d38; --accent:#6cc5a0; --soft:#22352d; --error:#ff9b9b; }
+  }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.65 system-ui,"Malgun Gothic",sans-serif; word-break:keep-all; overflow-wrap:anywhere; }
+  main { max-width:760px; margin:0 auto; padding:40px 20px 80px; }
+  h1 { font-size:26px; margin:0; }
+  h2 { font-size:15px; margin:24px 0 8px; color:var(--muted); }
+  .muted { color:var(--muted); font-size:14px; }
+  nav { display:flex; gap:20px; margin:24px 0 16px; border-bottom:1px solid var(--line); }
+  nav button { background:none; color:var(--muted); border:0; border-bottom:3px solid transparent; border-radius:0; padding:8px 2px; }
+  nav button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+  button { font:inherit; font-weight:600; cursor:pointer; border:0; border-radius:8px; padding:10px 20px; background:var(--accent); color:var(--card); }
+  button:disabled { opacity:.55; cursor:default; }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  textarea, input, select { font:inherit; font-size:16px; font-weight:400; width:100%; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  textarea { resize:vertical; }
+  form label { display:block; font-size:14px; font-weight:600; }
+  .row { display:flex; gap:12px; margin:12px 0; flex-wrap:wrap; }
+  .row label { flex:1 1 200px; }
+  .row label.small { flex:0 0 100px; }
+  .result { margin-top:28px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:12px; }
+  .text { white-space:pre-wrap; }
+  .source { display:block; padding:10px 14px; margin-bottom:8px; border:1px solid var(--line); border-radius:8px; color:inherit; text-decoration:none; background:var(--card); }
+  .source:hover { border-color:var(--accent); }
+  .source b { color:var(--accent); }
+  .source.cited { background:var(--soft); border-color:var(--accent); }
+  .source p { margin:2px 0 0; font-size:13px; color:var(--muted); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  details summary { cursor:pointer; color:var(--muted); font-size:14px; margin:8px 0; }
+  .error { color:var(--error); }
+</style>
+</head>
+<body>
+<main>
+  <h1>수업자료 Q&A</h1>
+  <div class="muted" id="count"></div>
+
+  <nav>
+    <button type="button" id="tab-ask" aria-pressed="true">질문하기</button>
+    <button type="button" id="tab-exam" aria-pressed="false">예상 시험문제</button>
+  </nav>
+
+  <section id="view-ask">
+    <form id="ask-form">
+      <label>질문
+        <textarea id="question" rows="3" maxlength="1000" required placeholder="예: 교착상태가 생기려면 어떤 조건들이 필요해?"></textarea>
+      </label>
+      <div class="row"><button>질문하기</button></div>
+    </form>
+    <div class="result" id="ask-result" aria-live="polite"></div>
+  </section>
+
+  <section id="view-exam" hidden>
+    <form id="exam-form">
+      <div class="row">
+        <label>출제 범위
+          <select id="doc"><option value="">주제를 직접 입력</option></select>
+        </label>
+        <label id="topic-label">주제
+          <input id="topic" maxlength="200" required placeholder="예: 페이지 교체 정책">
+        </label>
+        <label class="small">문제 수
+          <input id="exam-count" type="number" min="1" max="10" value="5" required>
+        </label>
+      </div>
+      <button>문제 만들기</button>
+    </form>
+    <div class="result" id="exam-result" aria-live="polite"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// 요소 만들기. 글자는 항상 textContent로 넣는다 → LLM이나 PDF의 글에 HTML이 섞여 있어도 실행되지 않는다(XSS 방지).
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+async function api(path, body) {
+  let res;
+  try {
+    res = await fetch(path, body && {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("서버에 연결하지 못했습니다. 서버가 켜져 있는지 확인하세요.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    // detail은 우리가 쓴 오류면 글자, 입력 검증 오류(422)면 목록이다.
+    throw new Error(typeof data.detail === "string" ? data.detail : `요청을 처리하지 못했습니다(${res.status}).`);
+  }
+  return data;
+}
+
+// 폼 제출 공통 처리: 버튼 잠금(중복 과금 방지) → 요청 → 결과나 오류 표시
+async function submit(form, box, waiting, work) {
+  const button = form.querySelector("button");
+  button.disabled = true;
+  box.replaceChildren(el("p", "muted", waiting));
+  try {
+    box.replaceChildren(...await work());
+  } catch (e) {
+    box.replaceChildren(el("p", "error", e.message));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// 근거 페이지. 누르면 원본 PDF의 그 쪽이 새 탭에서 열린다.
+function sourceLink(s) {
+  const a = el("a", s.cited ? "source cited" : "source");
+  a.href = `/documents/${s.document_id}/file#page=${s.page_no}`;
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.append(el("b", "", `${s.filename} ${s.page_no}쪽`));
+  if (s.preview) a.append(el("p", "", s.preview));
+  return a;
+}
+
+function details(summary, children) {
+  const d = el("details");
+  d.append(el("summary", "", summary), ...children);
+  return d;
+}
+
+const tokens = m => `입력 ${m.input_tokens.toLocaleString()} + 출력 ${m.output_tokens.toLocaleString()} 토큰`;
+const seconds = ms => `${(ms / 1000).toFixed(1)}초`;
+
+$("ask-form").onsubmit = e => {
+  e.preventDefault();
+  submit(e.target, $("ask-result"), "강의 자료에서 찾고 있습니다…", async () => {
+    const r = await api("/ask", {question: $("question").value});
+    const m = r.metrics, out = [];
+    const card = el("div", "card");
+    card.append(el("div", "text", r.answer));
+    out.push(card);
+    const cited = r.sources.filter(s => s.cited), rest = r.sources.filter(s => !s.cited);
+    if (cited.length) out.push(el("h2", "", "답의 근거"), ...cited.map(sourceLink));
+    if (rest.length) out.push(details(`검색됐지만 쓰지 않은 페이지 ${rest.length}개`, rest.map(sourceLink)));
+    const time = seconds((m.rewrite_ms || 0) + m.search_ms + m.llm_ms);
+    out.push(el("p", "muted", `${time} · ${tokens(m)}` + (m.search_query ? ` · 검색어: ${m.search_query}` : "")));
+    return out;
+  });
+};
+
+// 질문 칸: Enter로 제출, Shift+Enter는 줄바꿈. isComposing = 한글 조합 중(이때의 Enter는 글자 확정이라 무시)
+$("question").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    if (!$("ask-form").querySelector("button").disabled) $("ask-form").requestSubmit();
+  }
+};
+
+$("exam-form").onsubmit = e => {
+  e.preventDefault();
+  submit(e.target, $("exam-result"), "문제를 만들고 있습니다… (20초쯤 걸립니다)", async () => {
+    const body = {count: Number($("exam-count").value)};
+    if ($("doc").value) body.document_id = Number($("doc").value);
+    else body.topic = $("topic").value;
+    const r = await api("/exam", body);
+    if (!r.questions.length) return [el("p", "", "강의 자료에서 이 주제로 낼 만한 내용을 찾지 못했습니다.")];
+    const out = r.questions.map((q, i) => {
+      const card = el("div", "card");
+      card.append(
+        el("div", "text", `${i + 1}. ${q.question}`),
+        details("답 보기", [el("p", "text", q.answer), ...q.sources.map(sourceLink)]),
+      );
+      return card;
+    });
+    out.push(el("p", "muted", `${seconds(r.metrics.llm_ms)} · ${tokens(r.metrics)}`));
+    return out;
+  });
+};
+
+// 강의를 고르면 주제 칸은 필요 없다(서버도 둘 중 하나만 받는다).
+$("doc").onchange = () => {
+  const byTopic = !$("doc").value;
+  $("topic-label").hidden = !byTopic;
+  $("topic").required = byTopic;
+};
+
+for (const name of ["ask", "exam"]) {
+  $("tab-" + name).onclick = () => {
+    for (const n of ["ask", "exam"]) {
+      $("view-" + n).hidden = n !== name;
+      $("tab-" + n).setAttribute("aria-pressed", n === name);
+    }
+  };
+}
+
+api("/documents").then(docs => {
+  const pages = docs.reduce((sum, d) => sum + d.page_count, 0);
+  $("count").textContent = docs.length ? `강의 ${docs.length}개, ${pages}쪽에서 찾아 답합니다.` : "아직 올린 강의 PDF가 없습니다.";
+  docs.sort((a, b) => a.filename.localeCompare(b.filename, undefined, {numeric: true}));
+  for (const d of docs) $("doc").append(new Option(d.filename, d.id));
+}).catch(e => { $("count").textContent = e.message; });
+</script>
+</body>
+</html>

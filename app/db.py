@@ -149,6 +149,15 @@ def list_documents() -> list[dict]:
     return [dict(row) for row in rows]
 
 
+def get_document(document_id: int) -> dict | None:
+    """문서 한 건. 없으면 None."""
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id, filename, saved_as FROM documents WHERE id = ?", (document_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
 def get_pages(document_id: int) -> list[dict] | None:
     """문서의 페이지들을 순서대로 돌려준다. 문서가 없으면 None."""
     with connect() as conn:
