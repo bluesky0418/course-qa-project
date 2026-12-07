@@ -1,3 +1,4 @@
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -5,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import db
 from app.ingest import IngestError, ingest_pdf
+from app.llm import LLMError, generate_answer
 from app.search import search
 
 
@@ -63,23 +65,40 @@ class AskRequest(BaseModel):
 PREVIEW_CHARS = 200
 
 
-# POST /ask: 질문 → 관련 페이지 상위 k개 검색 → 기록 → 응답.
-# 답변 문장은 아직 임시. 3일차에 검색된 페이지를 LLM에 넣어 답변을 만든다.
+# POST /ask: 질문 → 관련 페이지 상위 k개 검색 → 그 페이지를 근거로 LLM이 답변 → 기록 → 응답.
 @app.post("/ask")
 def ask(req: AskRequest):
+    start = time.perf_counter()
     hits = search(req.question, k=req.top_k)
+    search_ms = round((time.perf_counter() - start) * 1000)
+    if not hits:  # 올린 문서가 없으면 돈이 드는 LLM을 부르지 않는다
+        raise HTTPException(status_code=409, detail="먼저 강의 PDF를 올려 주세요.")
+
+    try:
+        result = generate_answer(req.question, hits)
+    except LLMError as e:
+        # 502: 우리 서버가 아니라 뒤에서 부른 외부 서비스(LLM)가 실패했다는 뜻
+        raise HTTPException(status_code=502, detail=str(e))
+
+    metrics = {k: v for k, v in result.items() if k not in ("answer", "cited")}
+    metrics["search_ms"] = search_ms
+    # cited: 검색된 후보 중 LLM이 실제로 근거로 쓴 페이지인지
     sources = [
-        {key: h[key] for key in ("document_id", "filename", "page_no", "score")} for h in hits
+        {
+            **{key: h[key] for key in ("document_id", "filename", "page_no", "score")},
+            "cited": i in result["cited"],
+        }
+        for i, h in enumerate(hits, start=1)
     ]
-    answer = "(임시) 3일차에 LLM 답변이 들어갑니다. 지금은 근거 후보 페이지만 보여 줍니다."
-    query_id = db.add_query(req.question, answer, sources)
+    query_id = db.add_query(req.question, result["answer"], sources, metrics)
     return {
         "id": query_id,
         "question": req.question,
-        "answer": answer,
+        "answer": result["answer"],
         "sources": [
             {**src, "preview": h["text"][:PREVIEW_CHARS]} for src, h in zip(sources, hits)
         ],
+        "metrics": metrics,
     }
 
 

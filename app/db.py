@@ -8,6 +8,16 @@ from pathlib import Path
 # DB 전체가 이 파일 하나. data/는 Git 제외. 프로젝트 루트 기준 상대 경로.
 DB_PATH = Path("data/app.db")
 
+# queries 표의 측정값 열(이름 → 타입). 값은 llm.generate_answer가 만든다.
+QUERY_METRICS = {
+    "answerable": "INTEGER",  # 자료에 답이 있었나(1/0)
+    "model": "TEXT",
+    "input_tokens": "INTEGER",
+    "output_tokens": "INTEGER",
+    "search_ms": "INTEGER",  # 질문 임베딩 + 검색 시간
+    "llm_ms": "INTEGER",  # LLM 응답 시간
+}
+
 
 class DuplicateDocumentError(Exception):
     """같은 내용(sha256)의 문서가 이미 있을 때. main.py가 sqlite3를 몰라도 되게 여기서 바꿔 던진다."""
@@ -58,7 +68,7 @@ def init_db():
             )
             """
         )
-        # 질문 기록. 3일차에 토큰 수·응답 시간 열을 추가해 5일차 비교표에 쓴다.
+        # 질문 기록. 토큰 수·응답 시간은 5일차 비교표에 쓴다(LLM을 부르지 않은 질문은 NULL).
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS queries (
@@ -70,6 +80,11 @@ def init_db():
             )
             """
         )
+        # CREATE TABLE IF NOT EXISTS는 이미 있는 표를 고치지 않는다 → 없는 열만 골라 추가(기존 기록은 그대로).
+        existing = {row["name"] for row in conn.execute("PRAGMA table_info(queries)")}
+        for name, sql_type in QUERY_METRICS.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE queries ADD COLUMN {name} {sql_type}")
 
 
 def add_document(
@@ -142,12 +157,16 @@ def get_pages(document_id: int) -> list[dict] | None:
     return [dict(row) for row in rows]
 
 
-def add_query(question: str, answer: str, sources: list[dict]) -> int:
-    """질문·답변·근거 페이지를 기록하고 id를 돌려준다. 근거는 JSON 문자열로 저장한다."""
+def add_query(question: str, answer: str, sources: list[dict], metrics: dict) -> int:
+    """질문·답변·근거 페이지·측정값을 기록하고 id를 돌려준다. 근거는 JSON 문자열로 저장한다."""
+    columns = ["question", "answer", "sources", *QUERY_METRICS]
+    values = [question, answer, json.dumps(sources, ensure_ascii=False)]
+    values += [metrics.get(name) for name in QUERY_METRICS]
+    # 열 이름은 위 상수에서만 오고(사용자 입력 아님), 값은 모두 ?로 넘긴다.
+    marks = ", ".join("?" * len(columns))
     with connect() as conn:
         cur = conn.execute(
-            "INSERT INTO queries (question, answer, sources) VALUES (?, ?, ?)",
-            (question, answer, json.dumps(sources, ensure_ascii=False)),
+            f"INSERT INTO queries ({', '.join(columns)}) VALUES ({marks})", values
         )
         return cur.lastrowid
 
@@ -155,9 +174,7 @@ def add_query(question: str, answer: str, sources: list[dict]) -> int:
 def list_queries() -> list[dict]:
     """질문 기록을 최신순으로 돌려준다."""
     with connect() as conn:
-        rows = conn.execute(
-            "SELECT id, question, answer, sources, created_at FROM queries ORDER BY id DESC"
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM queries ORDER BY id DESC").fetchall()
     return [{**dict(row), "sources": json.loads(row["sources"])} for row in rows]
 
 
