@@ -70,7 +70,7 @@ flowchart LR
 |---|---|---|
 | 1쪽 = 1청크 | 슬라이드가 이미 짧고, 근거를 쪽 단위로 보여 줌 | 고정 길이로 자르기 |
 | SQLite에 벡터를 저장하고 전부 비교 | 824쪽에서 질문당 약 0.1초라 벡터 DB가 필요 없음 | Chroma, FAISS |
-| 임베딩은 로컬 bge-m3 | 한국어와 영어를 함께 다루고 무료. 작은 모델 둘과 비교해 선택 | API 임베딩 |
+| 임베딩은 로컬 bge-m3 | 7개 모델을 비교하니 질문을 재작성하면 큰 모델끼리는 비슷했음. 재작성이 실패해도 한국어 질문으로 찾을 수 있는 것을 선택 ([실험](eval/HYPOTHESES_EMBEDDING.md)) | e5-large-v2 (더 가볍지만 영어 전용), API 임베딩 |
 | 한글이 든 질문만 재작성 | 예비 시험에서 영어 질문은 재작성하면 오히려 나빠짐 | 모두 재작성 |
 | LLM 답을 정해진 형식(JSON)으로 받기 | 근거 쪽과 "자료에 없음"을 코드로 확인 | 글에서 추출 |
 | Docker 이미지에 자료와 키를 넣지 않기 | 저작권 자료와 비밀값이 이미지에 남지 않음 | 모두 포함 |
@@ -107,6 +107,7 @@ http://localhost:8000 에서 질문하고, http://localhost:8000/docs 에서 API
 | [eval/search_eval.py](eval/search_eval.py) | 검색 방식 비교 |
 | [eval/answer_eval.py](eval/answer_eval.py) | 답변 방식 비교와 채점 (유료) |
 | [eval/retrieval_lab.py](eval/retrieval_lab.py) | 청킹, 임베딩, 리랭커 실험 |
+| [eval/embedding_lab.py](eval/embedding_lab.py) | 임베딩 모델의 크기와 다국어 능력 비교 |
 | [eval/make_charts.py](eval/make_charts.py) | 이 문서의 그래프 |
 
 </details>
